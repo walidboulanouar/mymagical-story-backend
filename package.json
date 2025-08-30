@@ -2,7 +2,10 @@
   "name": "api",
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
+    "dev": "node dev.js",
+    "dev:compiled": "node dist/index.js",
+    "dev:simple": "node dev.js",
+    "dev:watch": "npm run build && node dev.js",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "postinstall": "prisma generate"

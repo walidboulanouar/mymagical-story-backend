@@ -7,13 +7,54 @@ const supabase = createClient(
 );
 
 export async function supabaseAuth(c: Context, next: Next) {
+  let user = null;
+  let error = null;
+
+  // Try Bearer token first
   const authHeader = c.req.header("Authorization");
-  if (!authHeader) return c.text("Unauthorized", 401);
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    const token = authHeader.replace("Bearer ", "");
+    const { data, error: tokenError } = await supabase.auth.getUser(token);
+    
+    if (!tokenError && data.user) {
+      user = data.user;
+    } else {
+      error = tokenError;
+    }
+  }
 
-  const token = authHeader.replace("Bearer ", "");
-  const { data: { user }, error } = await supabase.auth.getUser(token);
+  // If no user from Bearer token, try cookies
+  if (!user) {
+    const cookies = c.req.header("Cookie");
+    if (cookies) {
+      const accessTokenMatch = cookies.match(/sb-access-token=([^;]+)/);
+      const refreshTokenMatch = cookies.match(/sb-refresh-token=([^;]+)/);
+      
+      if (accessTokenMatch && refreshTokenMatch) {
+        const accessToken = accessTokenMatch[1];
+        const refreshToken = refreshTokenMatch[1];
+        
+        // Try to get session with tokens
+        const { data: sessionData, error: sessionError } = await supabase.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken,
+        });
+        
+        if (!sessionError && sessionData.session?.user) {
+          user = sessionData.session.user;
+        } else {
+          error = sessionError;
+        }
+      }
+    }
+  }
 
-  if (error || !user) return c.text("Unauthorized", 401);
+  if (!user) {
+    return c.json({ 
+      message: "Unauthorized", 
+      error: error?.message || "No valid authentication found" 
+    }, 401);
+  }
 
   c.set("user", user);
   await next();
