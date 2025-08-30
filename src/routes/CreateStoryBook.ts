@@ -3,7 +3,7 @@
 import { createRoute } from "@hono/zod-openapi";
 import { createClient } from "@supabase/supabase-js";
 import type { Context } from "hono";
-import fs from "node:fs";
+import { promises as fs, unlinkSync } from "node:fs";
 import { prisma } from "../db/index.js";
 import { PDFPageGenerator } from "../services/pdf/generatePdfPages.js";
 import { EnhancedPDFGenerator } from "../services/pdf/index.js";
@@ -102,7 +102,7 @@ export const createPostHandler = async (c: Context) => {
 
     pages.forEach((page) => {
       if (page.imagePath) {
-        try { fs.unlinkSync(page.imagePath); } catch {}
+        try { unlinkSync(page.imagePath); } catch {}
       }
     });
 

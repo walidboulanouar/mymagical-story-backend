@@ -1,6 +1,6 @@
 // apps/api/src/routes/protected.ts
 import { Hono } from 'hono'
-import { authMiddleware } from '../auth/supabaseMiddleware.js'
+import { supabaseAuth } from '../middleware/auth.js'
 import type { User } from '@supabase/supabase-js'
 
 type Env = {
@@ -11,7 +11,7 @@ type Env = {
 
 const protectedApi = new Hono<Env>()
 
-protectedApi.use('*', authMiddleware)
+protectedApi.use('*', supabaseAuth)
 
 protectedApi.get('/', (c) => {
   const user = c.get('user')

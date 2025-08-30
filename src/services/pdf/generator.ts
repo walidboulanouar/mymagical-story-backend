@@ -6,7 +6,7 @@ import {
   PDFFont,
   PDFPage,
 } from "pdf-lib";
-import fontkit from "@pdf-lib/fontkit";
+import * as fontkit from "@pdf-lib/fontkit";
 import sharp from "sharp";
 import { createCanvas, loadImage, CanvasRenderingContext2D } from "canvas";
 import * as fs from "node:fs";
