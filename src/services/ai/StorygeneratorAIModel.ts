@@ -101,9 +101,12 @@ export class StorygeneratorAIModel {
       try {
         console.log(`🔄 StorygeneratorAIModel: Attempt ${attempt}/${this.retryConfig.maxAttempts}`);
 
-        const result = await this.generateWithGemini(request.story);
+        // Choose generation method based on model preference
+        const result = request.model === 'openai'
+          ? await this.generateWithOpenAI(request.story)
+          : await this.generateWithGemini(request.story);
 
-        // With structured output, the template is already validated by Gemini API
+        // With structured output, the template is already validated by the AI API
         console.log(`✅ StorygeneratorAIModel: Successfully generated template on attempt ${attempt}`);
         return {
           success: true,
@@ -283,13 +286,139 @@ IMPORTANT: Generate exactly 26 pages following the JSON structure. Each page mus
   }
 
   /**
-   * Placeholder for OpenAI integration (future implementation)
-   * Will use similar structured output patterns when implemented
+   * Generate story using OpenAI with structured outputs
+   * Uses OpenAI's Responses API with JSON schema for reliable structured generation
    */
   private async generateWithOpenAI(story: string): Promise<StoryBookTemplate> {
-    // TODO: Implement OpenAI integration with structured output
-    // Will follow similar pattern to Gemini but with OpenAI's API
-    throw new Error("OpenAI integration not yet implemented");
+    console.log(`🤖 StorygeneratorAIModel: Calling OpenAI API for story generation`);
+
+    try {
+      // Import OpenAI client dynamically
+      const { openai } = await import('../openai-client.js');
+
+      const systemPrompt = `${STORY_GENERATION_SYSTEM_PROMPT}
+
+IMPORTANT REQUIREMENTS:
+- Generate exactly 26 pages following the JSON structure
+- Each page must have both "text" and "imagePrompt" fields
+- Follow the exact schema structure provided
+- Ensure page numbers are sequential from 1 to 26
+- Create engaging children's storybook content`;
+
+      // Use OpenAI's chat completions API with structured outputs
+      const response = await openai.chat.completions.create({
+        model: "gpt-4o-2024-08-06",
+        messages: [
+          {
+            role: "system",
+            content: systemPrompt
+          },
+          {
+            role: "user",
+            content: `Create a children's storybook from this story: ${story}`
+          }
+        ],
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            name: "storybook_template",
+            schema: {
+              type: "object",
+              properties: {
+                storybook: {
+                  type: "object",
+                  properties: {
+                    title: { type: "string" },
+                    globalStyle: {
+                      type: "object",
+                      properties: {
+                        tone: { type: "string" },
+                        colorPalette: { type: "string" },
+                        lighting: { type: "string" },
+                        shading: { type: "string" },
+                        consistency: { type: "string" }
+                      },
+                      required: ["tone", "colorPalette", "lighting", "shading", "consistency"],
+                      additionalProperties: false
+                    }
+                  },
+                  required: ["title", "globalStyle"],
+                  additionalProperties: false
+                },
+                pages: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      page: { type: "integer", minimum: 1, maximum: 26 },
+                      spread: {
+                        type: "object",
+                        properties: {
+                          firstPage: { type: "integer" },
+                          lastPage: { type: "integer" }
+                        },
+                        required: ["firstPage", "lastPage"],
+                        additionalProperties: false
+                      },
+                      side: { type: "string", enum: ["left", "right"] },
+                      text: { type: ["string", "null"] },
+                      imagePrompt: { type: "string", minLength: 10 }
+                    },
+                    required: ["page", "spread", "side", "text", "imagePrompt"],
+                    additionalProperties: false
+                  },
+                  minItems: 26,
+                  maxItems: 26
+                }
+              },
+              required: ["storybook", "pages"],
+              additionalProperties: false
+            },
+            strict: true
+          }
+        },
+        max_tokens: 8192,
+        temperature: 0.7
+      });
+
+      // Handle response based on OpenAI's chat completions API structure
+      const message = response.choices[0]?.message;
+
+      if (!message) {
+        throw new Error("No response message received from OpenAI");
+      }
+
+      if (message.refusal) {
+        throw new Error(`OpenAI refused request: ${message.refusal}`);
+      }
+
+      if (message.content) {
+        // Parse the structured JSON response
+        const template = JSON.parse(message.content) as StoryBookTemplate;
+
+        console.log(`✅ StorygeneratorAIModel: OpenAI API call successful`);
+        return template;
+      }
+
+      throw new Error("Unexpected response format from OpenAI API");
+
+    } catch (error) {
+      console.error(`❌ StorygeneratorAIModel: OpenAI API error:`, error);
+
+      if (error instanceof Error) {
+        // Handle specific OpenAI errors
+        if (error.message.includes('refusal')) {
+          throw new Error(`OpenAI safety refusal: ${error.message}`);
+        } else if (error.message.includes('rate_limit')) {
+          throw new Error(`OpenAI rate limit exceeded. Please try again later.`);
+        } else if (error.message.includes('insufficient_quota')) {
+          throw new Error(`OpenAI quota exceeded. Please check your billing.`);
+        }
+        throw new Error(`OpenAI API failed: ${error.message}`);
+      }
+
+      throw new Error("OpenAI API call failed with unknown error");
+    }
   }
 }
 

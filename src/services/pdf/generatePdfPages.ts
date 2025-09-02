@@ -79,24 +79,15 @@ export class PDFPageGenerator {
       return {
         title: templateLayout.title,
         subtitle: undefined,
-        pages: templateLayout.pages.map((page) => {
-          if (page.text && !page.imagePrompt) {
-            return {
-              type: "text" as const,
-              content: page.text,
-              linkToPrevious: false,
-              style: {
-                fontSize: 18,
-                fontFamily: "Helvetica",
-                color: "#000000",
-                alignment: "center" as const,
-                margin: { top: 50, bottom: 50, left: 50, right: 50 },
-              },
-            };
-          } else if (page.imagePrompt) {
+        pages: templateLayout.pages.map((page, index) => {
+          // Odd pages (1, 3, 5...) = image type, Even pages (0, 2, 4...) = text type
+          const isOddPage = (index + 1) % 2 === 1; // +1 because index starts at 0
+
+          if (isOddPage) {
+            // Odd pages: image type
             return {
               type: "image" as const,
-              content: page.imagePrompt,
+              content: page.imagePrompt || page.text || "Image generation prompt missing.",
               linkToPrevious: false,
               style: {
                 fit: "cover" as const,
@@ -105,10 +96,10 @@ export class PDFPageGenerator {
               },
             };
           } else {
-            // Fallback for pages with no text or imagePrompt
+            // Even pages: text type
             return {
               type: "text" as const,
-              content: "Page content missing.",
+              content: page.text || page.imagePrompt || "Page content missing.",
               linkToPrevious: false,
               style: {
                 fontSize: 18,
@@ -251,12 +242,15 @@ export class PDFPageGenerator {
         for (let i = 0; i < maxRetries; i++) {
           try {
             const input = {
-              prompt: page.content,
-              style_reference_images: this.imageUrls,
+              prompt: `This is for kids storybook, and this is an image illustration for the text, you should use this the story theme and style and also use description of the image to generate the image, an image is attached to it so you should me the kid the main character of the stroy 
+                        Theme in json: ${this.storyTemplate.layoutJson.globalStyle} Page Description: ${page.content}
+                        
+                        !!IMPORTANT THE IMAGE SHOULD BE IN 3:4`,
+              image_input: this.imageUrls,
               output_format: "png",
               aspect_ratio: "3:4",
             };
-            const output = await replicate.run("ideogram-ai/ideogram-v3-turbo", {
+            const output = await replicate.run("google/nano-banana", {
               input,
             });
             const imageUrl = Array.isArray(output) ? output[0] : output;
@@ -295,7 +289,7 @@ export class PDFPageGenerator {
         // This part should technically be unreachable, but it's good practice to have a fallback
         return { text: "Image generation failed", idx };
       },
-      { concurrency: 10 }
+      { concurrency: 2 }
     );
 
     let imageCounter = 0;

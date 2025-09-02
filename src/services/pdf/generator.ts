@@ -289,35 +289,36 @@ export class EnhancedPDFGenerator {
     ]);
 
     // Alternating layout logic:
-    // pageIndex 0 = PDF page 2 (even) = image
-    // pageIndex 1 = PDF page 3 (odd) = text
-    // pageIndex 2 = PDF page 4 (even) = image
+    // pageIndex 0 = PDF page 2 (even) = text
+    // pageIndex 1 = PDF page 3 (odd) = image
+    // pageIndex 2 = PDF page 4 (even) = text
+    // pageIndex 3 = PDF page 5 (odd) = image
     // etc.
-    const isEvenPage = pageIndex % 2 === 0; // Even pages: images, Odd pages: text
+    const isEvenPage = pageIndex % 2 === 0; // Even pageIndex: text, Odd pageIndex: image
 
-    if (isEvenPage) {
-      // Even pages: Render image
-      if (pageData.imagePath) {
-        await this.renderImagePage(page, pageData, layout);
-      } else if (pageData.text) {
-        // Fallback: if no image but has text, render text with a note
-        console.warn(`⚠️ Alternating Layout: Expected image for even page ${pageIndex + 2}, but found text`);
-        await this.renderTextPage(page, pageData, layout);
-      } else {
-        // No content available
-        await this.renderPlaceholderPage(page, `Page ${pageIndex + 2} - Image expected but no content available`, layout);
-      }
-    } else {
-      // Odd pages: Render text
+    if (!isEvenPage) {
+      // Even pages (PDF pages 2, 4, 6...): Render text
       if (pageData.text) {
         await this.renderTextPage(page, pageData, layout);
       } else if (pageData.imagePath) {
-        // Fallback: if no text but has image, render image with a note
-        console.warn(`⚠️ Alternating Layout: Expected text for odd page ${pageIndex + 2}, but found image`);
-        await this.renderImagePage(page, pageData, layout);
+        // Fallback: if no text but has image, render text with a note
+        console.warn(`⚠️ Alternating Layout: Expected text for even page ${pageIndex + 2}, but found image`);
+        await this.renderTextPage(page, { ...pageData, text: "Image content - text expected for this page" }, layout);
       } else {
         // No content available
         await this.renderPlaceholderPage(page, `Page ${pageIndex + 2} - Text expected but no content available`, layout);
+      }
+    } else {
+      // Odd pages (PDF pages 3, 5, 7...): Render image
+      if (pageData.imagePath) {
+        await this.renderImagePage(page, pageData, layout);
+      } else if (pageData.text) {
+        // Fallback: if no image but has text, render image with a note
+        console.warn(`⚠️ Alternating Layout: Expected image for odd page ${pageIndex + 2}, but found text`);
+        await this.renderImagePage(page, { ...pageData, imagePath: null }, layout);
+      } else {
+        // No content available
+        await this.renderPlaceholderPage(page, `Page ${pageIndex + 2} - Image expected but no content available`, layout);
       }
     }
   }
