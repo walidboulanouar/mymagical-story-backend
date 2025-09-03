@@ -357,15 +357,42 @@ export const deleteManyUserStorybooksHandler = async (c: Context) => {
 // Helper function to clean up Supabase storage files
 async function cleanupStorybookFiles(storybook: any) {
   try {
-    // Clean up generated pages files from storage
+    console.log(`Starting cleanup for storybook ${storybook.id} with status: ${storybook.status}`);
+
+    // Step 1: Clean up generated pages files from storage
     if (storybook.generatedPages && typeof storybook.generatedPages === 'object') {
       const generatedPages = storybook.generatedPages as any;
 
+      // Determine PDF bucket based on project status
+      const pdfBucket = (storybook.status === "DRAFT") ? "storybook-pdfs" : "storybook-finals";
+      console.log(`Using PDF bucket: ${pdfBucket} for status: ${storybook.status}`);
+
+      // Clean up PDF file from appropriate bucket
+      if (generatedPages.pdfMetadata?.pdfPath) {
+        try {
+          console.log(`Cleaning up PDF file: ${generatedPages.pdfMetadata.pdfPath} from bucket: ${pdfBucket}`);
+          await supabase.storage
+            .from(pdfBucket)
+            .remove([generatedPages.pdfMetadata.pdfPath]);
+          console.log(`Successfully cleaned up PDF file from ${pdfBucket}`);
+        } catch (pdfError) {
+          console.error(`Error cleaning up PDF file from ${pdfBucket}:`, pdfError);
+          // Continue with other cleanup even if PDF cleanup fails
+        }
+      }
+
       // Clean up preview images
       if (generatedPages.firstPagePreviewPath) {
-        await supabase.storage
-          .from("storybook-previews")
-          .remove([generatedPages.firstPagePreviewPath]);
+        try {
+          console.log(`Cleaning up preview image: ${generatedPages.firstPagePreviewPath}`);
+          await supabase.storage
+            .from("storybook-previews")
+            .remove([generatedPages.firstPagePreviewPath]);
+          console.log(`Successfully cleaned up preview image`);
+        } catch (previewError) {
+          console.error(`Error cleaning up preview image:`, previewError);
+          // Continue with other cleanup
+        }
       }
 
       // Clean up other generated files (if any)
@@ -377,26 +404,59 @@ async function cleanupStorybookFiles(storybook: any) {
         }
 
         if (filePaths.length > 0) {
-          await supabase.storage
-            .from("storybook-previews")
-            .remove(filePaths);
+          try {
+            console.log(`Cleaning up ${filePaths.length} generated page files`);
+            await supabase.storage
+              .from("storybook-previews")
+              .remove(filePaths);
+            console.log(`Successfully cleaned up generated page files`);
+          } catch (pagesError) {
+            console.error(`Error cleaning up generated page files:`, pagesError);
+            // Continue with other cleanup
+          }
         }
       }
     }
 
-    // Clean up uploaded images
+    // Step 2: Clean up uploaded images from storage
     if (storybook.uploadedImages && storybook.uploadedImages.length > 0) {
       const imagePaths = storybook.uploadedImages.map((img: any) => img.imageUrl);
       if (imagePaths.length > 0) {
-        await supabase.storage
-          .from("uploaded-images")
-          .remove(imagePaths);
+        try {
+          console.log(`Cleaning up ${imagePaths.length} uploaded images`);
+          await supabase.storage
+            .from("uploaded-images")
+            .remove(imagePaths);
+          console.log(`Successfully cleaned up uploaded images`);
+        } catch (imageError) {
+          console.error(`Error cleaning up uploaded images:`, imageError);
+          // Continue with database cleanup even if storage cleanup fails
+        }
       }
     }
 
+    // Step 3: Clean up database records (CRITICAL FIX)
+    console.log(`Cleaning up database records for project ${storybook.id}`);
+    try {
+      const deletedImages = await prisma.uploadedImage.deleteMany({
+        where: { projectId: storybook.id }
+      });
+      console.log(`Successfully deleted ${deletedImages.count} UploadedImage records`);
+    } catch (dbError) {
+      console.error(`CRITICAL: Failed to delete UploadedImage records for project ${storybook.id}:`, dbError);
+      // This is a critical error that should prevent project deletion
+      throw new Error(`Database cleanup failed: ${dbError.message}`);
+    }
+
+    console.log(`Successfully completed cleanup for storybook ${storybook.id}`);
+
   } catch (cleanupError) {
     console.error(`Error cleaning up files for storybook ${storybook.id}:`, cleanupError);
-    // Don't throw error here - we still want to delete the database record
-    // even if file cleanup fails
+    // For database cleanup errors, we should throw to prevent orphaned records
+    if (cleanupError.message?.includes('Database cleanup failed')) {
+      throw cleanupError;
+    }
+    // For storage cleanup errors, we still want to delete the database record
+    // even if file cleanup fails (to avoid orphaned database records)
   }
 };

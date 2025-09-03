@@ -40,6 +40,13 @@ export const getProjectPdfHandler = async (c: Context) => {
     return c.json({ error: "User not authenticated" }, 401);
   }
 
+  // Debug: Check available buckets
+  const { data: buckets, error: bucketsError } = await supabase.storage.listBuckets();
+  console.log("Available buckets:", {
+    buckets: buckets?.map(b => ({ name: b.name, public: b.public })),
+    bucketsError
+  });
+
   try {
     const project = await prisma.project.findUnique({
       where: { id: projectId, userId: user.id },
@@ -59,7 +66,7 @@ export const getProjectPdfHandler = async (c: Context) => {
 
     const generatedPages = project.generatedPages as any;
     const finalPdfPath = generatedPages?.pdfMetadata?.pdfPath;
-
+    console.log("finalPdfPath:", finalPdfPath)
     if (!finalPdfPath) {
       return c.json({ error: "PDF path not found in project metadata" }, 404);
     }
@@ -71,14 +78,73 @@ export const getProjectPdfHandler = async (c: Context) => {
       bucket = "storybook-finals";
     }
 
+    // First, check if the file exists in the bucket
+    const { data: fileExists, error: fileCheckError } = await supabase.storage
+      .from(bucket)
+      .list(finalPdfPath.split('/').slice(0, -1).join('/'), {
+        limit: 100,
+        search: finalPdfPath.split('/').pop()
+      });
+
+    console.log("File check result:", {
+      bucket,
+      finalPdfPath,
+      fileExists,
+      fileCheckError,
+      fileList: fileExists?.map(f => f.name)
+    });
+
+    if (fileCheckError) {
+      console.error("File existence check failed:", fileCheckError);
+      return c.json({
+        error: "File check failed",
+        details: fileCheckError.message,
+        bucket,
+        path: finalPdfPath
+      }, 500);
+    }
+
+    const fileFound = fileExists?.some(file => file.name === finalPdfPath.split('/').pop());
+    if (!fileFound) {
+      console.error("File not found in bucket:", {
+        bucket,
+        finalPdfPath,
+        availableFiles: fileExists?.map(f => f.name)
+      });
+      return c.json({
+        error: "PDF file not found in storage",
+        bucket,
+        path: finalPdfPath,
+        availableFiles: fileExists?.map(f => f.name)
+      }, 404);
+    }
+
     const { data: signedUrlData, error: signedUrlError } =
       await supabase.storage
         .from(bucket)
         .createSignedUrl(finalPdfPath, 60 * 60);
 
+    console.log("Signed URL generation result:", {
+      signedUrlData,
+      signedUrlError,
+      signedUrlErrorKeys: signedUrlError ? Object.keys(signedUrlError) : null,
+      signedUrlErrorString: signedUrlError ? JSON.stringify(signedUrlError) : null
+    });
+
     if (signedUrlError || !signedUrlData?.signedUrl) {
-      console.error("Failed to generate signed URL:", signedUrlError?.message);
-      return c.json({ error: "Failed to generate PDF link" }, 500);
+      console.error("Failed to generate signed URL:", {
+        error: signedUrlError,
+        errorMessage: signedUrlError?.message,
+        errorDetails: signedUrlError ? Object.keys(signedUrlError) : 'No error keys',
+        bucket,
+        path: finalPdfPath
+      });
+      return c.json({
+        error: "Failed to generate PDF link",
+        details: signedUrlError?.message || "Unknown error",
+        bucket,
+        path: finalPdfPath
+      }, 500);
     }
 
     return c.json({

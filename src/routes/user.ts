@@ -11,6 +11,8 @@ const userResponseSchema = z.object({
   avatarUrl: z.string().nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),
+  isSubscribed: z.boolean(),
+  plan: z.enum(["free", "paid"]),
 });
 
 // Schema for user sync
@@ -68,13 +70,13 @@ export const getCurrentUserRoute = createRoute({
 export const getCurrentUserHandler = async (c: Context) => {
   try {
     const supabaseUser = c.get("user");
-    
+
     if (!supabaseUser) {
       return c.json({ error: "User not found" }, 404);
     }
 
-    // Fetch user data from database
-    const user = await prisma.user.findUnique({
+    // Fetch user data from database with subscription information
+    const userDetails = await prisma.user.findUnique({
       where: {
         id: supabaseUser.id,
       },
@@ -86,14 +88,32 @@ export const getCurrentUserHandler = async (c: Context) => {
         avatarUrl: true,
         createdAt: true,
         updatedAt: true,
+        subscriptions: {
+          where: {
+            status: "ACTIVE",
+            currentPeriodEnd: { gt: new Date() },
+          },
+          select: { id: true },
+        },
       },
     });
 
-    if (!user) {
+    if (!userDetails) {
       return c.json({ error: "User not found in database" }, 404);
     }
 
-    return c.json(user, 200);
+    // Determine if user has an active subscription
+    const isSubscribed = userDetails.subscriptions.length > 0;
+    const plan = isSubscribed ? "paid" : "free";
+
+    const userResponse = {
+      ...userDetails,
+      subscriptions: undefined, // Remove subscriptions array from response
+      isSubscribed,
+      plan,
+    };
+
+    return c.json(userResponse, 200);
   } catch (error) {
     console.error("Error fetching current user:", error);
     return c.json({ error: "Internal server error" }, 500);
@@ -167,6 +187,13 @@ export const syncUserHandler = async (c: Context) => {
           avatarUrl: true,
           createdAt: true,
           updatedAt: true,
+          subscriptions: {
+            where: {
+              status: "ACTIVE",
+              currentPeriodEnd: { gt: new Date() },
+            },
+            select: { id: true },
+          },
         },
       });
     } else {
@@ -187,11 +214,29 @@ export const syncUserHandler = async (c: Context) => {
           avatarUrl: true,
           createdAt: true,
           updatedAt: true,
+          subscriptions: {
+            where: {
+              status: "ACTIVE",
+              currentPeriodEnd: { gt: new Date() },
+            },
+            select: { id: true },
+          },
         },
       });
     }
 
-    return c.json(user, 200);
+    // Determine subscription status for response
+    const isSubscribed = user.subscriptions.length > 0;
+    const plan = isSubscribed ? "paid" : "free";
+
+    const userResponse = {
+      ...user,
+      subscriptions: undefined, // Remove subscriptions array from response
+      isSubscribed,
+      plan,
+    };
+
+    return c.json(userResponse, 200);
   } catch (error) {
     console.error("Error syncing user:", error);
     return c.json({ error: "Internal server error" }, 500);

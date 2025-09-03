@@ -7,15 +7,6 @@ const supabase = createClient(
 );
 
 export async function supabaseAuth(c: Context, next: Next) {
-  // TEMPORARY: Skip authentication for create-story endpoint during CSG-001 testing
-  if (c.req.path === '/user/templates') {
-    console.log('⚠️ Skipping authentication for /templates/create-story (CSG-001 testing)');
-    // Set test user for testing
-    c.set("user", { id: '8f4380c8-c998-40f5-9668-d023942e6ff7' });
-    await next();
-    return;
-  }
-
   let user = null;
   let error = null;
 
@@ -64,7 +55,6 @@ export async function supabaseAuth(c: Context, next: Next) {
       error: error?.message || "No valid authentication found" 
     }, 401);
   }
-  console.log("user", user);
   c.set("user", user);
   await next();
 }

@@ -71,29 +71,12 @@ export class PreviewGenerator {
     const { quality = 80, width = 800 } = options;
 
     try {
-      let imageBuffer: Buffer;
-
-      if (coverPageImage) {
-        // Use the provided cover page image directly
-        console.log(`📸 PreviewGenerator: Using provided cover page image (${coverPageImage.length} bytes)`);
-        imageBuffer = coverPageImage;
-      } else {
-        // Fallback: create a placeholder image
-        console.log(`⚠️ PreviewGenerator: No cover page image provided, creating placeholder`);
-        const canvas = createCanvas(width, 1000);
-        const ctx = canvas.getContext("2d");
-
-        ctx.fillStyle = "#f8f9fa";
-        ctx.fillRect(0, 0, width, 1000);
-        ctx.fillStyle = "#6c757d";
-        ctx.font = "24px Arial";
-        ctx.textAlign = "center";
-        ctx.fillText("Storybook Preview", width / 2, 450);
-        ctx.fillText(`Project: ${projectId}`, width / 2, 500);
-        ctx.fillText("(Cover page not available)", width / 2, 550);
-
-        imageBuffer = canvas.toBuffer("image/png");
+      if (!coverPageImage) {
+        throw new Error("Cover page image is required for preview generation");
       }
+
+      console.log(`📸 PreviewGenerator: Using provided cover page image (${coverPageImage.length} bytes)`);
+      const imageBuffer = coverPageImage;
 
       const webPBuffer = await sharp(imageBuffer)
         .resize(width, null, { withoutEnlargement: true, fit: "inside" })

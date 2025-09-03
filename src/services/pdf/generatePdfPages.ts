@@ -241,11 +241,20 @@ export class PDFPageGenerator {
       async ({ page, idx }) => {
         for (let i = 0; i < maxRetries; i++) {
           try {
-            const input = {
-              prompt: `This is for kids storybook, and this is an image illustration for the text, you should use this the story theme and style and also use description of the image to generate the image, an image is attached to it so you should me the kid the main character of the stroy 
+            // Special handling for first image (cover page)
+            const isFirstImage = idx === 0;
+            const prompt = isFirstImage
+              ? `This is a cover page for story book for children. This is the title "${this.layout.title}" and the main character is attached as image.
                         Theme in json: ${this.storyTemplate.layoutJson.globalStyle} Page Description: ${page.content}
-                        
-                        !!IMPORTANT THE IMAGE SHOULD BE IN 3:4`,
+                        Please create a beautiful cover image that incorporates the title "${this.layout.title}" prominently on the image itself, using the story's theme and style.
+                        The title should be clearly visible and beautifully integrated into the cover design.
+                        !!IMPORTANT THE IMAGE SHOULD BE IN 3:4`
+              : `This is for kids storybook, and this is an image illustration for the text, you should use this the story theme and style and also use description of the image to generate the image, an image is attached to it so you should me the kid the main character of the stroy
+                        Theme in json: ${this.storyTemplate.layoutJson.globalStyle} Page Description: ${page.content}
+                        !!IMPORTANT THE IMAGE SHOULD BE IN 3:4`;
+
+            const input = {
+              prompt,
               image_input: this.imageUrls,
               output_format: "png",
               aspect_ratio: "3:4",

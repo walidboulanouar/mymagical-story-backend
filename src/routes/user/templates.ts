@@ -149,48 +149,34 @@ export const getUserTemplatesHandler = async (c: Context) => {
 
     console.log("🔍 Debug: Fetching templates for user:", user.id);
 
-    // Fetch BOTH user templates AND system templates
-    const [userTemplates, systemTemplates] = await Promise.all([
-      // 1. User's own templates (excluding system templates they might have created)
-      prisma.storyTemplate.findMany({
-        where: {
-          creatorId: user.id,
-          isSystem: false, // Only user-created templates
-        },
-        include: {
-          _count: {
-            select: {
-              projects: true,
-            },
+    // Fetch ONLY user-created templates (exclude system templates)
+    const userTemplates = await prisma.storyTemplate.findMany({
+      where: {
+        creatorId: user.id,
+        isSystem: false, // Only user-created templates, exclude system templates
+      },
+      include: {
+        _count: {
+          select: {
+            projects: true,
           },
         },
-        orderBy: { createdAt: "desc" },
-      }),
+      },
+      orderBy: { createdAt: "desc" },
+    });
 
-      // 2. System templates (available to all users)
-      prisma.storyTemplate.findMany({
-        where: {
-          isSystem: true, // Only system templates
-        },
-        include: {
-          _count: {
-            select: {
-              projects: true,
-            },
-          },
-        },
-        orderBy: { createdAt: "desc" },
-      }),
-    ]);
+    // Use only user templates (no system templates)
+    const templates = userTemplates;
 
-    // Combine both arrays
-    const templates = [...userTemplates, ...systemTemplates];
+    console.log(`📊 Found ${userTemplates.length} user-created templates for user ${user.id}`);
+    console.log('🔍 User templates IDs:', userTemplates.map(t => ({
+      id: t.id,
+      creatorId: t.creatorId,
+      isSystem: t.isSystem,
+      usageCount: t._count.projects
+    })));
 
-    console.log(`📊 Found ${userTemplates.length} user templates and ${systemTemplates.length} system templates`);
-    console.log('🔍 User templates IDs:', userTemplates.map(t => ({ id: t.id, creatorId: t.creatorId, isSystem: t.isSystem })));
-    console.log('🔍 System templates IDs:', systemTemplates.map(t => ({ id: t.id, creatorId: t.creatorId, isSystem: t.isSystem })));
-
-    console.log("🔍 Debug: Total combined templates:", templates.length);
+    console.log("🔍 Debug: Total user templates:", templates.length);
 
     // Transform data to include usage count
     const transformedTemplates = templates.map((template) => ({

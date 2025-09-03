@@ -208,11 +208,11 @@ app.openapi(getContentStatsRoute, getContentStatsHandler);
 console.log("✓ Admin get content stats route registered");
 
 // Additional routes
-// app.openapi(getAllTemplatesRoute, getAllTemplatesHandler);
+app.openapi(getAllTemplatesRoute, getAllTemplatesHandler); // ✅ ENABLED: Correct handler for choicetemplate page
 app.openapi(getUserStorybooksRoute, getUserStorybooksHandler);
 app.openapi(deleteUserStorybookRoute, deleteUserStorybookHandler);
 app.openapi(deleteManyUserStorybooksRoute, deleteManyUserStorybooksHandler);
-app.openapi(getUserTemplatesRoute, getUserTemplatesHandler);
+// app.openapi(getUserTemplatesRoute, getUserTemplatesHandler); // ❌ DISABLED: Buggy handler with isSystem: true filter
 app.openapi(deleteUserTemplateRoute, deleteUserTemplateHandler);
 app.openapi(deleteManyUserTemplatesRoute, deleteManyUserTemplatesHandler);
 app.openapi(testAuthRoute, testAuthHandler);

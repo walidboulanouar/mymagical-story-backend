@@ -67,12 +67,7 @@ export class EnhancedPDFGenerator {
       this.pdfDoc.registerFontkit(fontkit);
       await this.loadFonts();
 
-      if (!(options.append && options.existingPdfBuffer)) {
-        // Find the first image from the generated pages to use as cover
-        const firstImagePage = pages.find(page => page.imagePath);
-        const coverImagePath = firstImagePage?.imagePath;
-        await this.generateCoverPage(layout, coverImagePath);
-      }
+      // No cover page generation needed
 
       for (let i = 0; i < pages.length; i++) {
         await this.generateContentPage(pages[i], layout, i);
@@ -88,7 +83,7 @@ export class EnhancedPDFGenerator {
       const result: PDFGenerationResult = {
         pdfBuffer: processedPdfBuffer,
         metadata: {
-          pageCount: pages.length + 1,
+          pageCount: pages.length,
           fileSize: processedPdfBuffer.length,
           dimensions: {
             width: layout.settings.pageSize.width,
@@ -104,22 +99,18 @@ export class EnhancedPDFGenerator {
         result.previewUrls = previews.clear;
       }
 
+      // Generate first page preview using the first image
       if (options.generateFirstPagePreview && options.projectId) {
-        try {
-          // Generate cover page image for preview
-          const coverPageImage = await this.generateCoverPageImage(layout);
-
+        const firstImageBuffer = await this.getFirstImageBuffer(pages);
+        if (firstImageBuffer) {
           const { PreviewGenerator } = await import("./preview.js");
           const previewGenerator = new PreviewGenerator(this.supabase);
           const { signedUrl, filePath } = await previewGenerator.generateFirstPageWebPPreview(
-            coverPageImage, // Pass cover page image instead of PDF buffer
-            options.projectId,
-            { quality: 75, width: 400 }
+            firstImageBuffer,
+            options.projectId
           );
           result.firstPagePreviewUrl = signedUrl;
           result.firstPagePreviewPath = filePath;
-        } catch (error) {
-          console.error("Failed to generate first page preview within EnhancedPDFGenerator:", error);
         }
       }
 
@@ -146,135 +137,9 @@ export class EnhancedPDFGenerator {
     this.fonts.set("Times-Roman", timesRoman);
   }
 
-  private async generateCoverPageImage(layout: LayoutJSON): Promise<Buffer> {
-    // Create a cover page image for preview generation
-    const canvas = createCanvas(
-      Math.round(layout.settings.pageSize.width),
-      Math.round(layout.settings.pageSize.height)
-    );
-    const ctx = canvas.getContext("2d");
 
-    // Fill background
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Set font and text properties
-    ctx.fillStyle = "#000000";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
 
-    // Draw title
-    ctx.font = `bold ${40}px Arial`;
-    const titleY = canvas.height / 2 + 50;
-    ctx.fillText(layout.title, canvas.width / 2, titleY);
-
-    // Draw subtitle if available
-    if (layout.subtitle) {
-      ctx.font = `${20}px Arial`;
-      ctx.fillStyle = "#666666";
-      const subtitleY = canvas.height / 2;
-      ctx.fillText(layout.subtitle, canvas.width / 2, subtitleY);
-    }
-
-    return canvas.toBuffer("image/png");
-  }
-
-  private async generateCoverPage(layout: LayoutJSON, imagePath?: string): Promise<void> {
-    if (!this.pdfDoc) throw new Error("PDF document not initialized");
-
-    const page = this.pdfDoc.addPage([
-      layout.settings.pageSize.width,
-      layout.settings.pageSize.height,
-    ]);
-
-    // If image path is provided, render the image as cover
-    if (imagePath) {
-      try {
-        // Read and process the image
-        const imageBuffer = fs.readFileSync(imagePath);
-        const processedImageBuffer = await this.processImageForPDF(
-          imageBuffer,
-          {
-            width: page.getWidth(),
-            height: page.getHeight(),
-            colorProfile: layout.settings.colorProfile,
-            resolution: layout.settings.resolution,
-          }
-        );
-
-        const image = await this.pdfDoc!.embedPng(processedImageBuffer);
-
-        // Calculate dimensions to fit the entire page
-        const { width, height } = this.calculateImageDimensions(
-          image.width,
-          image.height,
-          page.getWidth(),
-          page.getHeight(),
-          { fit: "cover" } // Cover the entire page
-        );
-
-        // Draw the image centered on the page
-        page.drawImage(image, {
-          x: (page.getWidth() - width) / 2,
-          y: (page.getHeight() - height) / 2,
-          width,
-          height,
-        });
-
-        // Optionally overlay title text on the image
-        const font = this.fonts.get("Helvetica-Bold") || this.fonts.get("Helvetica")!;
-        const titleFontSize = 40;
-
-        const titleWidth = font.widthOfTextAtSize(layout.title, titleFontSize);
-        page.drawText(layout.title, {
-          x: (page.getWidth() - titleWidth) / 2,
-          y: page.getHeight() - 100, // Position near bottom
-          size: titleFontSize,
-          font,
-          color: rgb(1, 1, 1), // White text for contrast on image
-        });
-
-        return; // Exit early since we rendered the image
-      } catch (error) {
-        console.error(`Failed to render cover image: ${error}`);
-        // Fall through to text rendering if image fails
-      }
-    }
-
-    // Fallback to text-only cover page
-    const font = this.fonts.get("Helvetica-Bold") || this.fonts.get("Helvetica")!;
-    const titleFontSize = 40;
-    const subtitleFontSize = 20;
-
-    const titleWidth = font.widthOfTextAtSize(layout.title, titleFontSize);
-    page.drawText(layout.title, {
-      x: (page.getWidth() - titleWidth) / 2,
-      y: page.getHeight() / 2 + 50,
-      size: titleFontSize,
-      font,
-      color:
-        layout.settings.colorProfile === "CMYK"
-          ? cmyk(0, 0, 0, 1)
-          : rgb(0, 0, 0),
-    });
-
-    if (layout.subtitle) {
-      const subtitleWidth = font.widthOfTextAtSize(
-        layout.subtitle,
-        subtitleFontSize
-      );
-      page.drawText(layout.subtitle, {
-        x: (page.getWidth() - subtitleWidth) / 2,
-        y: page.getHeight() / 2,
-        size: subtitleFontSize,
-        font,
-        color:
-          layout.settings.colorProfile === "CMYK"
-            ? cmyk(0, 0, 0, 0.7)
-            : rgb(0.3, 0.3, 0.3),
-      });
-    }
-  }
 
   private async generateContentPage(
     pageData: PageRenderData,
@@ -539,6 +404,19 @@ export class EnhancedPDFGenerator {
       console.error("Failed to generate WebP previews:", error);
       return [];
     }
+  }
+
+  private async getFirstImageBuffer(pages: PageRenderData[]): Promise<Buffer | null> {
+    for (const page of pages) {
+      if (page.imagePath) {
+        try {
+          return fs.readFileSync(page.imagePath);
+        } catch (error) {
+          console.error(`Failed to read image file ${page.imagePath}:`, error);
+        }
+      }
+    }
+    return null;
   }
 
   private wrapText(

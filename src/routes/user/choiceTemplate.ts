@@ -69,22 +69,28 @@ export const getAllTemplatesHandler = async (c: Context) => {
     }
 
     const templates = await prisma.storyTemplate.findMany({
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        coverImageUrl: true,
-        previewPages: true,
-        creatorId: true,
-        isSystem: true,
-        createdAt: true,
+      include: {
+        _count: {
+          select: {
+            projects: true, // ✅ Added for usageCount
+          },
+        },
       },
     });
 
-    // Format the response with proper date strings
+    // Format the response with proper date strings and usage count
     const formattedTemplates = templates.map(template => ({
-      ...template,
+      id: template.id,
+      title: template.title,
+      description: template.description,
+      coverImageUrl: template.coverImageUrl,
+      layoutJson: template.layoutJson,
+      previewPages: template.previewPages,
+      creatorId: template.creatorId,
+      isSystem: template.isSystem,
       createdAt: template.createdAt.toISOString(),
+      updatedAt: template.updatedAt.toISOString(), // ✅ Convert updatedAt to ISO string
+      usageCount: template._count.projects, // ✅ Add usage count from projects relationship
     }));
 
     return c.json({
