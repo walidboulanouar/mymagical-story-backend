@@ -42,6 +42,7 @@ type PDFGenerationOptions = {
   append?: boolean;
   existingPdfBuffer?: Buffer;
   projectId?: string;
+  isContinuation?: boolean; // New flag to indicate if this is a continuation from payment
 };
 
 type PDFGenerationResult = {
@@ -158,14 +159,14 @@ export class EnhancedPDFGenerator {
         const textPromises = textPagesInBatch.map((page, batchIndex) => {
           const actualIndex = batch.indexOf(page);
           const globalIndex = i + actualIndex;
-          return this.generateContentPage(page, layout, globalIndex, pages);
+          return this.generateContentPage(page, layout, globalIndex, pages, options);
         });
 
         // Process image pages in parallel
         const imagePromises = imagePagesInBatch.map((page, batchIndex) => {
           const actualIndex = batch.indexOf(page);
           const globalIndex = i + actualIndex;
-          return this.generateContentPage(page, layout, globalIndex, pages);
+          return this.generateContentPage(page, layout, globalIndex, pages, options);
         });
 
         // Execute both in parallel
@@ -342,7 +343,8 @@ export class EnhancedPDFGenerator {
     pageData: PageRenderData,
     layout: LayoutJSON,
     pageIndex: number,
-    allPages: PageRenderData[]
+    allPages: PageRenderData[],
+    options: PDFGenerationOptions
   ): Promise<void> {
     if (!this.pdfDoc) throw new Error("PDF document not initialized");
 
@@ -351,13 +353,15 @@ export class EnhancedPDFGenerator {
       layout.settings.pageSize.height,
     ]);
 
-    // Alternating layout logic:
+    // Alternating layout logic with continuation support:
     // pageIndex 0 = PDF page 2 (even) = text
     // pageIndex 1 = PDF page 3 (odd) = image
     // pageIndex 2 = PDF page 4 (even) = text
     // pageIndex 3 = PDF page 5 (odd) = image
     // etc.
-    const isEvenPage = pageIndex % 2 === 0; // Even pageIndex: text, Odd pageIndex: image
+    const isEvenPage = options.isContinuation
+      ? (pageIndex + 1) % 2 === 0  // For continuation: shift by 1
+      : pageIndex % 2 === 0;       // For normal generation: original logic
 
     if (!isEvenPage) {
       // Even pages (PDF pages 2, 4, 6...): Render text

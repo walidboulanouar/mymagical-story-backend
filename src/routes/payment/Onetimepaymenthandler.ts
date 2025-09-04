@@ -108,6 +108,7 @@ export async function handleOneTimePurchaseFulfillment(projectId: string, userId
     outputFormat: "print",
     generatePreviews: false,
     uploadToStorage: false,
+    isContinuation: true, // This is a continuation from payment
   });
 
   // 5. Upload the final PDF to Supabase

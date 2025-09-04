@@ -100,11 +100,16 @@ export const createPostHandler = async (c: Context) => {
       generatePreviews: false,
       generateFirstPagePreview: false, // Disable immediate preview generation
       projectId: project.id,
+      isContinuation: false, // Normal generation, not continuation
     });
 
     const pdfFileName = `projects/${project.id}/storybook.pdf`;
+
+    // Determine correct bucket based on user subscription
+    const pdfBucket = isPreview ? "storybook-pdfs" : "storybook-finals";
+
     const { error: pdfUploadError } = await supabase.storage
-      .from("storybook-pdfs")
+      .from(pdfBucket)
       .upload(pdfFileName, result.pdfBuffer, {
         contentType: "application/pdf",
         upsert: true,
@@ -113,7 +118,7 @@ export const createPostHandler = async (c: Context) => {
 
     const { data: pdfSignedData, error: pdfSignedError } =
       await supabase.storage
-        .from("storybook-pdfs")
+        .from(pdfBucket)
         .createSignedUrl(pdfFileName, 60 * 60);
     if (pdfSignedError)
       return c.json({ error: "Failed to generate download link" }, 500);

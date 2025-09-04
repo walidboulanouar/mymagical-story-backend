@@ -121,7 +121,7 @@ export const getProjectPdfHandler = async (c: Context) => {
     const { data: signedUrlData, error: signedUrlError } =
       await supabase.storage
         .from(bucket)
-        .createSignedUrl(finalPdfPath, 60 * 60);
+        .createSignedUrl(finalPdfPath, 60 * 60 * 24 * 7); // 7 days for optimal caching
 
     console.log("Signed URL generation result:", {
       signedUrlData,
@@ -150,6 +150,11 @@ export const getProjectPdfHandler = async (c: Context) => {
       success: true,
       downloadUrl: signedUrlData.signedUrl,
       isPreview: project.status === "DRAFT",
+    }, {
+      headers: {
+        'Cache-Control': 'public, max-age=604800', // 7 days browser cache
+        'ETag': `"${finalPdfPath}"` // Enable conditional requests
+      }
     });
   } catch (error: any) {
     console.error("Failed to get project PDF:", error);
