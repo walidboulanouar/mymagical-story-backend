@@ -196,6 +196,7 @@ export const createStoryHandler = async (c: Context) => {
       data: {
         ...newTemplate,
         createdAt: newTemplate.createdAt.toISOString(),
+        isSystem: false,
       },
     }, 200);
 

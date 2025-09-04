@@ -91,6 +91,7 @@ export type LegacyPage = z.infer<typeof legacyLayoutJsonSchema>["pages"][number]
 export interface PageRenderData {
   text?: string;
   imagePath?: string;
+  imageBuffer?: Buffer;
   style?: TextPage["style"] | ImagePage["style"];
 }
 

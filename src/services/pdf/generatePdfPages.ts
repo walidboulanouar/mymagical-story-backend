@@ -1,6 +1,5 @@
 // src/services/pdf/generatePdfPages.ts
 import { createClient } from "@supabase/supabase-js";
-import { writeFile } from "fs/promises";
 import fetch from "node-fetch";
 import pMap from "p-map";
 import Replicate from "replicate";
@@ -102,11 +101,11 @@ export class PDFPageGenerator {
               content: page.text || page.imagePrompt || "Page content missing.",
               linkToPrevious: false,
               style: {
-                fontSize: 18,
-                fontFamily: "Helvetica",
-                color: "#000000",
-                alignment: "center" as const,
-                margin: { top: 50, bottom: 50, left: 50, right: 50 },
+                              fontSize: 26,
+              fontFamily: "Crimson-Text",
+              color: "#000000",
+              alignment: "left" as const,
+              margin: { top: 50, bottom: 50, left: 50, right: 50 },
               },
             };
           }
@@ -146,10 +145,10 @@ export class PDFPageGenerator {
             content: page.content,
             linkToPrevious: page.linkToPrevious,
             style: {
-              fontSize: 18,
-              fontFamily: "Helvetica",
+              fontSize: 26,
+              fontFamily: "Crimson-Text",
               color: "#000000",
-              alignment: "center" as const,
+              alignment: "left" as const,
               margin: { top: 50, bottom: 50, left: 50, right: 50 },
             },
           };
@@ -265,11 +264,10 @@ export class PDFPageGenerator {
             const imageUrl = Array.isArray(output) ? output[0] : output;
             const res = await fetch(imageUrl);
             const imgBuffer = Buffer.from(await res.arrayBuffer());
-            const filename = `photo_gen_${idx}.png`;
-            await writeFile(filename, imgBuffer);
 
-            // Success! Return the result and exit the loop
-            return { imagePath: filename, style: page.style, idx };
+            // Success! Return the buffer directly (no file I/O)
+            console.log("the file being sent to the pdf to be generated: ",{ imageBuffer: imgBuffer, style: page.style, idx })
+            return { imageBuffer: imgBuffer, style: page.style, idx };
           } catch (error) {
             console.error(
               `Attempt ${i + 1} failed for image generation for "${page.content}".`,
@@ -298,7 +296,7 @@ export class PDFPageGenerator {
         // This part should technically be unreachable, but it's good practice to have a fallback
         return { text: "Image generation failed", idx };
       },
-      { concurrency: 2 }
+      { concurrency: 10 }
     );
 
     let imageCounter = 0;
@@ -307,8 +305,8 @@ export class PDFPageGenerator {
         allPages.push({ text: page.content, style: page.style });
       } else if (page.type === "image") {
         const currentImageResult = imageResults.find(res => res.idx === (pagesToProcess.indexOf(page) + pagesAlreadyGenerated));
-        if (currentImageResult) {
-            allPages.push({ imagePath: currentImageResult.imagePath, style: currentImageResult.style });
+        if (currentImageResult && currentImageResult.imageBuffer) {
+            allPages.push({ imageBuffer: currentImageResult.imageBuffer, style: currentImageResult.style });
             imageCounter++;
         } else {
             allPages.push({

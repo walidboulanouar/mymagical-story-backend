@@ -30,7 +30,6 @@ export const getProjectPdfRoute = createRoute({
 });
 
 export const getProjectPdfHandler = async (c: Context) => {
-    console.log("hey")
   const { projectId } = paramsSchema.parse({
     projectId: c.req.param("projectId"),
   });
@@ -55,7 +54,7 @@ export const getProjectPdfHandler = async (c: Context) => {
         generatedPages: true,
       },
     });
-
+    console.log("the project:",project?.generatedPages)
     if (!project) {
       return c.json({ error: "Project not found or unauthorized access" }, 404);
     }

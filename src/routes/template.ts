@@ -337,31 +337,38 @@ export const getTemplatesHandler = async (c: Context) => {
 
     const formattedTemplates = templates.map((template: any) => {
       let parsedLayoutJson: TemplateFormValues;
-      const parseResult = templateFormSchema.safeParse(template.layoutJson);
 
-      if (parseResult.success) {
-        parsedLayoutJson = parseResult.data;
+      // Handle case where layoutJson is null/undefined
+      if (!template.layoutJson) {
+        console.error(`Template ID ${template.id} has null/undefined layoutJson, using default`);
+        parsedLayoutJson = defaultValidLayoutJson;
       } else {
-        // console.error(`Zod validation failed for template ID ${template.id} layoutJson:`, parseResult.error);
-        console.log("error in line 333")
-        // Fallback to a default valid structure
-        const originalLayout = template.layoutJson as any;
-        parsedLayoutJson = {
-          ...defaultValidLayoutJson,
-          ...originalLayout,
-          title: originalLayout.title || defaultValidLayoutJson.title,
-          globalStyle: {
-            ...defaultValidLayoutJson.globalStyle,
-            ...(originalLayout.globalStyle || {}),
-          },
-          pages: (originalLayout.pages || []).map((page: any, index: number) => ({
-            page: index + 1,
-            spread: { firstPage: index + 1, lastPage: index + 1 },
-            side: 'full',
-            text: page.text || "",
-            imagePrompt: page.imagePrompt || "",
-          })),
-        };
+        const parseResult = templateFormSchema.safeParse(template.layoutJson);
+
+        if (parseResult.success) {
+          parsedLayoutJson = parseResult.data;
+        } else {
+          // console.error(`Zod validation failed for template ID ${template.id} layoutJson:`, parseResult.error);
+          console.log("error in line 333")
+          // Fallback to a default valid structure
+          const originalLayout = template.layoutJson as any;
+          parsedLayoutJson = {
+            ...defaultValidLayoutJson,
+            ...originalLayout,
+            title: originalLayout.title || defaultValidLayoutJson.title,
+            globalStyle: {
+              ...defaultValidLayoutJson.globalStyle,
+              ...(originalLayout.globalStyle || {}),
+            },
+            pages: (originalLayout.pages || []).map((page: any, index: number) => ({
+              page: index + 1,
+              spread: { firstPage: index + 1, lastPage: index + 1 },
+              side: 'full',
+              text: page.text || "",
+              imagePrompt: page.imagePrompt || "",
+            })),
+          };
+        }
       }
 
       return {
@@ -395,30 +402,37 @@ export const getOneTemplateHandler = async (c: Context) => {
     }
 
     let parsedLayoutJson: TemplateFormValues;
-    const parseResult = templateFormSchema.safeParse(template.layoutJson);
 
-    if (parseResult.success) {
-      parsedLayoutJson = parseResult.data;
+    // Handle case where layoutJson is null/undefined
+    if (!template.layoutJson) {
+      console.error(`Template ID ${template.id} has null/undefined layoutJson, using default`);
+      parsedLayoutJson = defaultValidLayoutJson;
     } else {
-      console.error(`Zod validation failed for template ID ${template.id} layoutJson:`, parseResult.error);
-      console.error("there is error in the line 372")
-      const originalLayout = template.layoutJson as any;
-      parsedLayoutJson = {
-        ...defaultValidLayoutJson,
-        ...originalLayout,
-        title: originalLayout.title || defaultValidLayoutJson.title,
-        globalStyle: {
-          ...defaultValidLayoutJson.globalStyle,
-          ...(originalLayout.globalStyle || {}),
-        },
-        pages: (originalLayout.pages || []).map((page: any, index: number) => ({
-          page: index + 1,
-          spread: { firstPage: index + 1, lastPage: index + 1 },
-          side: 'full',
-          text: page.text || "",
-          imagePrompt: page.imagePrompt || "",
-        })),
-      };
+      const parseResult = templateFormSchema.safeParse(template.layoutJson);
+
+      if (parseResult.success) {
+        parsedLayoutJson = parseResult.data;
+      } else {
+        console.error(`Zod validation failed for template ID ${template.id} layoutJson:`, parseResult.error);
+        console.error("there is error in the line 372")
+        const originalLayout = template.layoutJson as any;
+        parsedLayoutJson = {
+          ...defaultValidLayoutJson,
+          ...originalLayout,
+          title: originalLayout.title || defaultValidLayoutJson.title,
+          globalStyle: {
+            ...defaultValidLayoutJson.globalStyle,
+            ...(originalLayout.globalStyle || {}),
+          },
+          pages: (originalLayout.pages || []).map((page: any, index: number) => ({
+            page: index + 1,
+            spread: { firstPage: index + 1, lastPage: index + 1 },
+            side: 'full',
+            text: page.text || "",
+            imagePrompt: page.imagePrompt || "",
+          })),
+        };
+      }
     }
 
     const responseData = {

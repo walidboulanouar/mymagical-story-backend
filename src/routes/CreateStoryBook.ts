@@ -7,6 +7,7 @@ import { promises as fs, unlinkSync } from "node:fs";
 import { prisma } from "../db/index.js";
 import { PDFPageGenerator } from "../services/pdf/generatePdfPages.js";
 import { EnhancedPDFGenerator } from "../services/pdf/index.js";
+import { PreviewGenerator } from "../services/pdf/preview.js";
 
 const supabase = createClient(
   process.env.SUPABASE_URL!,
@@ -81,7 +82,7 @@ export const createPostHandler = async (c: Context) => {
         status: "DRAFT",
       },
     });
-        console.log("hellow world", project, storyTemplate, storyTemplate.layoutJson)
+        
 
     const pdfPageGenerator = new PDFPageGenerator(
       storyTemplate,
@@ -89,21 +90,16 @@ export const createPostHandler = async (c: Context) => {
       project.id,
       images
     );
-
+ 
     const { layout, pages } = await pdfPageGenerator.generatePages();
-    console.log(layout)
     const pdfGenerator = new EnhancedPDFGenerator(supabase);
+
+    // Generate PDF without preview (faster response)
     const result = await pdfGenerator.generatePDF(layout, pages, {
       outputFormat: "print",
       generatePreviews: false,
-      generateFirstPagePreview: true,
+      generateFirstPagePreview: false, // Disable immediate preview generation
       projectId: project.id,
-    });
-
-    pages.forEach((page) => {
-      if (page.imagePath) {
-        try { unlinkSync(page.imagePath); } catch {}
-      }
     });
 
     const pdfFileName = `projects/${project.id}/storybook.pdf`;
@@ -135,10 +131,19 @@ export const createPostHandler = async (c: Context) => {
       if (!error && data?.signedUrl) imageUrls.push(data.signedUrl);
     }
 
+    // Update database with PDF metadata (merge with existing data)
+    const existingProject = await prisma.project.findUnique({
+      where: { id: project.id },
+      select: { generatedPages: true },
+    });
+
+    const existingGeneratedPages = (existingProject?.generatedPages as any) || {};
+
     await prisma.project.update({
       where: { id: project.id },
       data: {
         generatedPages: {
+          ...(existingGeneratedPages && typeof existingGeneratedPages === 'object' ? existingGeneratedPages : {}),
           pdfMetadata: {
             pdfPath: pdfFileName,
             pageCount: result.metadata.pageCount,
@@ -147,11 +152,55 @@ export const createPostHandler = async (c: Context) => {
             generatedAt: new Date().toISOString(),
             isPreview: isPreview,
           },
-          firstPagePreviewUrl: result.firstPagePreviewUrl || null,
-          firstPagePreviewPath: result.firstPagePreviewPath || null,
         },
         updatedAt: new Date(),
       },
+    });
+
+    // Generate preview asynchronously in background
+    setImmediate(async () => {
+      try {
+        const previewGenerator = new PreviewGenerator(supabase);
+
+        // Get first image buffer for preview generation
+        let firstImageBuffer = null;
+        for (const page of pages) {
+          if (page.imageBuffer) {
+            firstImageBuffer = page.imageBuffer;
+            break;
+          }
+        }
+
+        if (firstImageBuffer) {
+          const { signedUrl, filePath } = await previewGenerator.generateFirstPageWebPPreview(
+            firstImageBuffer,
+            project.id
+          );
+
+          // Update database with preview information (merge with existing data)
+          const currentProject = await prisma.project.findUnique({
+            where: { id: project.id },
+            select: { generatedPages: true },
+          });
+
+          const currentGeneratedPages = (currentProject?.generatedPages as any) || {};
+
+          await prisma.project.update({
+            where: { id: project.id },
+            data: {
+              generatedPages: {
+                ...(currentGeneratedPages && typeof currentGeneratedPages === 'object' ? currentGeneratedPages : {}),
+                firstPagePreviewUrl: signedUrl,
+                firstPagePreviewPath: filePath,
+              },
+            },
+          });
+
+          console.log(`✅ Background preview generation completed for project ${project.id}`);
+        }
+      } catch (error) {
+        console.error(`❌ Background preview generation failed for project ${project.id}:`, error);
+      }
     });
 
     if (!isPreview) {

@@ -185,6 +185,10 @@ app.route("/user", userApp);
 app.openapi(createPostRoute, createPostHandler);
 app.openapi(getSecureImageUrlRoute, getSecureImageUrlHandler);
 
+// AI Story creation (CSG-001 related) - Register before template routes to avoid path conflicts
+app.openapi(createStoryRoute, createStoryHandler);
+console.log("✓ createStoryRoute registered (CSG-001)");
+
 // Template CRUD routes
 app.openapi(createTemplateRoute, createTemplateHandler);
 app.openapi(getTemplatesRoute, getTemplatesHandler);
@@ -193,16 +197,11 @@ app.openapi(updateTemplateRoute, updateTemplateHandler);
 app.openapi(deleteOneTemplateRoute, deleteOneTemplateHandler);
 app.openapi(deleteManyTemplatesRoute, deleteManyTemplatesHandler);
 
-// AI Story creation (CSG-001 related)
-// app.openapi(createStoryRoute, createStoryHandler);
-console.log("✓ createStoryRoute registered (CSG-001)");
-
 // Admin routes
 app.openapi(createAdminTemplateRoute, createAdminTemplateHandler);
 console.log("✓ Admin create template route registered");
 
-app.openapi(getUsersRoute, getUsersHandler);
-console.log("✓ Admin get users route registered");
+console.log("✓ Admin get users route already registered in userApp");
 
 app.openapi(getContentStatsRoute, getContentStatsHandler);
 console.log("✓ Admin get content stats route registered");

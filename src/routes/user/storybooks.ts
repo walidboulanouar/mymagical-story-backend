@@ -395,27 +395,8 @@ async function cleanupStorybookFiles(storybook: any) {
         }
       }
 
-      // Clean up other generated files (if any)
-      if (generatedPages.pages && Array.isArray(generatedPages.pages)) {
-        const filePaths: string[] = [];
-        for (const page of generatedPages.pages) {
-          if (page.imagePath) filePaths.push(page.imagePath);
-          if (page.previewPath) filePaths.push(page.previewPath);
-        }
-
-        if (filePaths.length > 0) {
-          try {
-            console.log(`Cleaning up ${filePaths.length} generated page files`);
-            await supabase.storage
-              .from("storybook-previews")
-              .remove(filePaths);
-            console.log(`Successfully cleaned up generated page files`);
-          } catch (pagesError) {
-            console.error(`Error cleaning up generated page files:`, pagesError);
-            // Continue with other cleanup
-          }
-        }
-      }
+      // Note: No local file cleanup needed since images are now stored as buffers
+      // and embedded directly into PDFs without temporary files
     }
 
     // Step 2: Clean up uploaded images from storage
@@ -445,7 +426,8 @@ async function cleanupStorybookFiles(storybook: any) {
     } catch (dbError) {
       console.error(`CRITICAL: Failed to delete UploadedImage records for project ${storybook.id}:`, dbError);
       // This is a critical error that should prevent project deletion
-      throw new Error(`Database cleanup failed: ${dbError.message}`);
+      const errorMessage = dbError instanceof Error ? dbError.message : 'Unknown database error';
+      throw new Error(`Database cleanup failed: ${errorMessage}`);
     }
 
     console.log(`Successfully completed cleanup for storybook ${storybook.id}`);
@@ -453,7 +435,8 @@ async function cleanupStorybookFiles(storybook: any) {
   } catch (cleanupError) {
     console.error(`Error cleaning up files for storybook ${storybook.id}:`, cleanupError);
     // For database cleanup errors, we should throw to prevent orphaned records
-    if (cleanupError.message?.includes('Database cleanup failed')) {
+    const errorMessage = cleanupError instanceof Error ? cleanupError.message : '';
+    if (errorMessage.includes('Database cleanup failed')) {
       throw cleanupError;
     }
     // For storage cleanup errors, we still want to delete the database record

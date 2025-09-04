@@ -6,11 +6,30 @@ import {
   PDFFont,
   PDFPage,
 } from "pdf-lib";
-import * as fontkit from "@pdf-lib/fontkit";
+// Import fontkit dynamically for custom font support
+let fontkit: any = null;
+
+const loadFontkit = async () => {
+  try {
+    const fontkitModule = await import('@pdf-lib/fontkit');
+    fontkit = fontkitModule.default || fontkitModule;
+    console.log('✅ Fontkit loaded successfully');
+  } catch (error) {
+    console.warn('Failed to import @pdf-lib/fontkit:', (error as Error).message);
+    fontkit = null;
+  }
+};
 import sharp from "sharp";
 import { createCanvas, loadImage, CanvasRenderingContext2D } from "canvas";
 import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from 'node:url';
+import { dirname } from 'node:path';
+import pMap from "p-map";
 import { PreviewGenerator } from "./preview.js";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 
 type LayoutJSON = any;
 type PageRenderData = any;
@@ -48,6 +67,42 @@ export class EnhancedPDFGenerator {
   constructor(supabaseClient: any) {
     this.supabase = supabaseClient;
   }
+
+  private async loadCustomFont(fontName: string): Promise<Buffer> {
+    try {
+      // Try multiple possible paths for the fonts
+      const possiblePaths = [
+        path.join(process.cwd(), 'src', 'fonts', fontName),
+        path.join(process.cwd(), 'apps', 'api', 'src', 'fonts', fontName),
+        path.join(__dirname, '..', 'fonts', fontName),
+        path.join(__dirname, '..', '..', 'src', 'fonts', fontName)
+      ];
+
+      let fontBuffer: Buffer | null = null;
+      let usedPath = '';
+
+      for (const fontPath of possiblePaths) {
+        try {
+          console.log(`Trying font path: ${fontPath}`);
+          fontBuffer = await fs.promises.readFile(fontPath);
+          usedPath = fontPath;
+          console.log(`✅ Successfully loaded font from: ${usedPath}`);
+          break;
+        } catch {
+          continue;
+        }
+      }
+
+      if (!fontBuffer) {
+        throw new Error(`Font file not found in any expected location`);
+      }
+
+      return fontBuffer;
+    } catch (error) {
+      console.error(`Failed to load font ${fontName}:`, error);
+      throw new Error(`Font loading failed for ${fontName}`);
+    }
+  }
   async generatePDF(
     layout: LayoutJSON,
     pages: PageRenderData[],
@@ -55,7 +110,7 @@ export class EnhancedPDFGenerator {
       outputFormat: "print",
       generatePreviews: false,
       generateFirstPagePreview: false,
-      uploadToStorage: false, 
+      uploadToStorage: false,
     }
   ): Promise<PDFGenerationResult> {
     try {
@@ -64,13 +119,62 @@ export class EnhancedPDFGenerator {
       } else {
         this.pdfDoc = await PDFDocument.create();
       }
-      this.pdfDoc.registerFontkit(fontkit);
+
+      // Load and register fontkit for custom font support
+      await loadFontkit();
+
+      if (fontkit) {
+        try {
+          this.pdfDoc.registerFontkit(fontkit);
+          console.log("✅ Fontkit registered successfully");
+        } catch (fontkitError) {
+          console.warn("⚠️ Fontkit registration failed, custom fonts may not work:", (fontkitError as Error).message);
+        }
+      } else {
+        console.warn("⚠️ Fontkit not available, custom fonts will not work");
+      }
+
       await this.loadFonts();
 
-      // No cover page generation needed
+      // Memory-efficient batch processing with parallel image processing
+      const BATCH_SIZE = 3; // Process 3 pages at a time
+      const maxConcurrency = Math.min(5, pages.length); // Reduced concurrency per batch
 
-      for (let i = 0; i < pages.length; i++) {
-        await this.generateContentPage(pages[i], layout, i);
+      for (let i = 0; i < pages.length; i += BATCH_SIZE) {
+        const batch = pages.slice(i, i + BATCH_SIZE);
+
+        // Separate image pages from text pages for parallel processing
+        const imagePagesInBatch = batch.filter((page, batchIndex) => {
+          const globalIndex = i + batchIndex;
+          return globalIndex % 2 === 1 && page.imageBuffer; // Odd pages are images
+        });
+
+        const textPagesInBatch = batch.filter((page, batchIndex) => {
+          const globalIndex = i + batchIndex;
+          return globalIndex % 2 === 0 || !page.imageBuffer; // Even pages are text
+        });
+
+        // Process text pages first (usually faster)
+        const textPromises = textPagesInBatch.map((page, batchIndex) => {
+          const actualIndex = batch.indexOf(page);
+          const globalIndex = i + actualIndex;
+          return this.generateContentPage(page, layout, globalIndex, pages);
+        });
+
+        // Process image pages in parallel
+        const imagePromises = imagePagesInBatch.map((page, batchIndex) => {
+          const actualIndex = batch.indexOf(page);
+          const globalIndex = i + actualIndex;
+          return this.generateContentPage(page, layout, globalIndex, pages);
+        });
+
+        // Execute both in parallel
+        await Promise.all([...textPromises, ...imagePromises]);
+
+        // Force garbage collection if available (helps with memory cleanup)
+        if (global.gc) {
+          global.gc();
+        }
       }
 
       const pdfBuffer = Buffer.from(await this.pdfDoc.save());
@@ -126,12 +230,40 @@ export class EnhancedPDFGenerator {
   private async loadFonts(): Promise<void> {
     if (!this.pdfDoc) throw new Error("PDF document not initialized");
 
+    // Load standard fonts as fallback
     const helvetica = await this.pdfDoc.embedFont(StandardFonts.Helvetica);
     const helveticaBold = await this.pdfDoc.embedFont(
       StandardFonts.HelveticaBold
     );
     const timesRoman = await this.pdfDoc.embedFont(StandardFonts.TimesRoman);
 
+    // Load Crimson Text fonts using pdf-lib's font embedding
+    if (fontkit) {
+      try {
+        // Load font data
+        const crimsonTextData = await this.loadCustomFont('CrimsonText-Regular.ttf');
+        const crimsonTextSemiBoldData = await this.loadCustomFont('CrimsonText-SemiBold.ttf');
+        const crimsonTextItalicData = await this.loadCustomFont('CrimsonText-Italic.ttf');
+
+        // Embed fonts directly using pdf-lib
+        const crimsonText = await this.pdfDoc.embedFont(crimsonTextData);
+        const crimsonTextSemiBold = await this.pdfDoc.embedFont(crimsonTextSemiBoldData);
+        const crimsonTextItalic = await this.pdfDoc.embedFont(crimsonTextItalicData);
+
+        // Set Crimson Text fonts
+        this.fonts.set("Crimson-Text", crimsonText);
+        this.fonts.set("Crimson-Text-SemiBold", crimsonTextSemiBold);
+        this.fonts.set("Crimson-Text-Italic", crimsonTextItalic);
+
+        console.log("✅ Successfully loaded Crimson Text fonts");
+      } catch (error) {
+        console.warn("Failed to load Crimson Text fonts, using Helvetica fallback:", (error as Error).message);
+      }
+    } else {
+      console.warn("⚠️ Fontkit not available, skipping Crimson Text font loading");
+    }
+
+    // Set standard fonts as fallback
     this.fonts.set("Helvetica", helvetica);
     this.fonts.set("Helvetica-Bold", helveticaBold);
     this.fonts.set("Times-Roman", timesRoman);
@@ -139,12 +271,78 @@ export class EnhancedPDFGenerator {
 
 
 
+  private async renderHeader(
+    page: PDFPage,
+    bookTitle: string,
+    layout: LayoutJSON
+  ): Promise<void> {
+    const font = this.fonts.get("Crimson-Text-Italic") || this.fonts.get("Helvetica")!;
+    const fontSize = 10;
+    const margin = 30;
 
+    // Render book title at top center in italic
+    const x = (page.getWidth() - font.widthOfTextAtSize(bookTitle, fontSize)) / 2;
+    const y = page.getHeight() - margin;
+
+    page.drawText(bookTitle, {
+      x,
+      y,
+      size: fontSize,
+      font,
+      color: rgb(0x68/255, 0x6c/255, 0x70/255), // #686c70
+    });
+  }
+
+  private async renderFooter(
+    page: PDFPage,
+    pageNumber: number,
+    layout: LayoutJSON
+  ): Promise<void> {
+    const font = this.fonts.get("Crimson-Text") || this.fonts.get("Helvetica")!;
+    const fontSize = 10;
+    const margin = 30;
+
+    const pageNumberText = pageNumber.toString();
+    const x = (page.getWidth() - font.widthOfTextAtSize(pageNumberText, fontSize)) / 2;
+    const y = margin;
+
+    page.drawText(pageNumberText, {
+      x,
+      y,
+      size: fontSize,
+      font,
+      color: rgb(0x68/255, 0x6c/255, 0x70/255), // #686c70
+    });
+  }
+
+  private calculatePageNumber(
+    pageIndex: number,
+    pages: PageRenderData[],
+    layout: LayoutJSON
+  ): number | null {
+    // Skip image pages, only count text pages
+    let textPageCount = 0;
+
+    for (let i = 0; i <= pageIndex; i++) {
+      const page = pages[i];
+      // Check if this is a text page (not image page)
+      const isTextPage = page.text && !page.imagePath;
+
+      if (isTextPage) {
+        textPageCount++;
+      }
+    }
+
+    // Return null for image pages, number for text pages
+    const currentPage = pages[pageIndex];
+    return (currentPage.text && !currentPage.imagePath) ? textPageCount : null;
+  }
 
   private async generateContentPage(
     pageData: PageRenderData,
     layout: LayoutJSON,
-    pageIndex: number
+    pageIndex: number,
+    allPages: PageRenderData[]
   ): Promise<void> {
     if (!this.pdfDoc) throw new Error("PDF document not initialized");
 
@@ -164,18 +362,19 @@ export class EnhancedPDFGenerator {
     if (!isEvenPage) {
       // Even pages (PDF pages 2, 4, 6...): Render text
       if (pageData.text) {
-        await this.renderTextPage(page, pageData, layout);
+        await this.renderTextPage(page, pageData, layout, pageIndex, allPages);
       } else if (pageData.imagePath) {
         // Fallback: if no text but has image, render text with a note
         console.warn(`⚠️ Alternating Layout: Expected text for even page ${pageIndex + 2}, but found image`);
-        await this.renderTextPage(page, { ...pageData, text: "Image content - text expected for this page" }, layout);
+        await this.renderTextPage(page, { ...pageData, text: "Image content - text expected for this page" }, layout, pageIndex, allPages);
       } else {
         // No content available
         await this.renderPlaceholderPage(page, `Page ${pageIndex + 2} - Text expected but no content available`, layout);
       }
     } else {
       // Odd pages (PDF pages 3, 5, 7...): Render image
-      if (pageData.imagePath) {
+      console.log("the file being send to renderedon the pdf:", pageData)
+      if (pageData.imageBuffer) {
         await this.renderImagePage(page, pageData, layout);
       } else if (pageData.text) {
         // Fallback: if no image but has text, render image with a note
@@ -210,40 +409,66 @@ export class EnhancedPDFGenerator {
   private async renderTextPage(
     page: PDFPage,
     pageData: PageRenderData,
-    layout: LayoutJSON
+    layout: LayoutJSON,
+    pageIndex: number,
+    allPages: PageRenderData[]
   ): Promise<void> {
     if (!pageData.text || !pageData.style) return;
 
-    const style = pageData.style as any;
-    const font =
-      this.fonts.get(style.fontFamily) || this.fonts.get("Helvetica")!;
-    const fontSize = style.fontSize || 18;
-    const margin = style.margin || { top: 50, bottom: 50, left: 50, right: 50 };
+    // Add header and footer only for text pages
+    if (pageData.text && !pageData.imagePath) {
+      await this.renderHeader(page, layout.title, layout);
 
-    const textWidth = page.getWidth() - margin.left - margin.right;
-    const textHeight = page.getHeight() - margin.top - margin.bottom;
+      const pageNumber = this.calculatePageNumber(pageIndex, allPages, layout);
+      if (pageNumber !== null) {
+        await this.renderFooter(page, pageNumber, layout);
+      }
+    }
+
+    const style = pageData.style as any;
+    // Use Crimson Text Regular by default, fallback to Helvetica
+    const font =
+      this.fonts.get("Crimson-Text") ||
+      this.fonts.get(style.fontFamily) ||
+      this.fonts.get("Helvetica")!;
+    const fontSize = style.fontSize || 26; // Updated default to 26px
+    const baseMargin = style.margin || { top: 50, bottom: 50, left: 50, right: 50 };
+
+    // Adjust margins to account for header and footer on text pages
+    const adjustedMargin = pageData.text && !pageData.imagePath ? {
+      ...baseMargin,
+      top: baseMargin.top + 40,    // Account for header
+      bottom: baseMargin.bottom + 40 // Account for footer
+    } : baseMargin;
+
+    // Implement 400px maximum container width for better line wrapping
+    const maxContainerWidth = 400;
+    const availableWidth = page.getWidth() - adjustedMargin.left - adjustedMargin.right;
+    const textWidth = Math.min(maxContainerWidth, availableWidth);
+    const textHeight = page.getHeight() - adjustedMargin.top - adjustedMargin.bottom;
 
     const lines = this.wrapText(pageData.text, textWidth, font, fontSize);
 
     const totalTextHeight = lines.length * (fontSize + 4);
-    let y = page.getHeight() - margin.top - (textHeight - totalTextHeight) / 2;
+    let y = page.getHeight() - adjustedMargin.top - (textHeight - totalTextHeight) / 2;
 
     for (const line of lines) {
       let x: number;
 
       switch (style.alignment) {
-        case "left":
-          x = margin.left;
+        case "center":
+          x = (page.getWidth() - font.widthOfTextAtSize(line, fontSize)) / 2;
           break;
         case "right":
           x =
             page.getWidth() -
-            margin.right -
+            adjustedMargin.right -
             font.widthOfTextAtSize(line, fontSize);
           break;
-        case "center":
+        case "left":
         default:
-          x = (page.getWidth() - font.widthOfTextAtSize(line, fontSize)) / 2;
+          // Small adjustment: add 30px offset from the left margin for better positioning
+          x = adjustedMargin.left + 50;
           break;
       }
 
@@ -267,11 +492,12 @@ export class EnhancedPDFGenerator {
     pageData: PageRenderData,
     layout: LayoutJSON
   ): Promise<void> {
-    if (!pageData.imagePath) return;
-
+       console.log("the renderImagePage part:", pageData)
+    if (!pageData.imageBuffer && !pageData.imagePath) return;
+   console.log("the renderImagePage part:", pageData)
     try {
-      // Read image file once and use buffer for processing
-      const imageBuffer = fs.readFileSync(pageData.imagePath);
+      // Use buffer directly if available, otherwise read from file path (fallback)
+      const imageBuffer = pageData.imageBuffer || fs.readFileSync(pageData.imagePath!);
 
       const processedImageBuffer = await this.processImageForPDF(
         imageBuffer, // Pass buffer instead of file path
@@ -329,19 +555,33 @@ export class EnhancedPDFGenerator {
       buffer = fs.readFileSync(imageBuffer);
     }
 
-    let sharpImage = sharp(buffer)
+    // Smart resolution handling: Use lower resolution for RGB/screen output
+    const targetResolution = options.colorProfile === "CMYK" ? 300 : 150;
+
+    const sharpImage = sharp(buffer)
       .resize(
-        Math.round((options.width * options.resolution) / 72),
-        Math.round((options.height * options.resolution) / 72),
-        { fit: "inside", withoutEnlargement: false }
-      )
-      .png({ quality: 100 });
+        Math.round((options.width * targetResolution) / 72),
+        Math.round((options.height * targetResolution) / 72),
+        {
+          fit: "inside",
+          withoutEnlargement: false,
+          kernel: sharp.kernel.lanczos3
+        }
+      );
 
+    // Only apply PNG compression once
     if (options.colorProfile === "CMYK") {
-      sharpImage = sharpImage.png({ quality: 100 });
+      return await sharpImage.png({
+        quality: 95, // Slight reduction, barely noticeable
+        compressionLevel: 6, // Balanced compression
+        progressive: true
+      }).toBuffer();
+    } else {
+      return await sharpImage.png({
+        quality: 98, // High quality for RGB
+        compressionLevel: 6
+      }).toBuffer();
     }
-
-    return await sharpImage.toBuffer();
   }
 
   private calculateImageDimensions(
@@ -408,7 +648,9 @@ export class EnhancedPDFGenerator {
 
   private async getFirstImageBuffer(pages: PageRenderData[]): Promise<Buffer | null> {
     for (const page of pages) {
-      if (page.imagePath) {
+      if (page.imageBuffer) {
+        return page.imageBuffer;
+      } else if (page.imagePath) {
         try {
           return fs.readFileSync(page.imagePath);
         } catch (error) {
