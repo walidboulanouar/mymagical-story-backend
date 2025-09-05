@@ -1,5 +1,5 @@
 import { createRoute } from "@hono/zod-openapi";
-import { z } from "@hono/zod-openapi";
+import { z } from "zod";
 import type { Context } from "hono"
 import { prisma } from "../db/index.js";
 import { supabase } from "../supabase/client.js";
@@ -8,27 +8,27 @@ import { UserService } from "../services/userService.js";
 // Schemas
 const signupSchema = z.object({
     name: z.string().nullable(),
-    id: z.uuid(), 
-    email: z.email(),
+    id: z.string().uuid(), 
+    email: z.string().email(),
     role: z.enum(["ADMIN", "USER"]), 
     avatarUrl: z.string().optional(),
 });
 
 const signinSchema = z.object({
-    email: z.email(),
+    email: z.string().email(),
     password: z.string().min(6),
 });
 
 const passwordResetSchema = z.object({
-    email: z.email(),
+    email: z.string().email(),
 });
 
 const userResponseSchema = z.object({
     message: z.string(),
     data: z.object({
-        id: z.uuid(),
+        id: z.string().uuid(),
         name: z.string().nullable(),
-        email: z.email(),
+        email: z.string().email(),
         role: z.enum(["ADMIN", "USER"]),
         createdAt: z.date(),
         updatedAt: z.date(),
@@ -38,7 +38,7 @@ const userResponseSchema = z.object({
 const signinResponseSchema = z.object({
     message: z.string(),
     user: z.object({
-        id: z.uuid(),
+        id: z.string().uuid(),
         email: z.string(),
         name: z.string().nullable(),
         role: z.enum(["ADMIN", "USER"]),
@@ -438,3 +438,4 @@ export const LogoutUserHandler = async (c: Context) => {
         }, 500)
     }
 }
+

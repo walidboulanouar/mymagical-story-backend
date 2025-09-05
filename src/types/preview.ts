@@ -1,4 +1,4 @@
-import z from "zod/v3";
+import { z } from "zod";
 
 export const PageSchema = z.object({
   page: z.number(),

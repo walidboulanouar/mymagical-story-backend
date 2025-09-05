@@ -19,9 +19,9 @@ const createStoryInputSchema = z.object({
       description: "The user's natural language story to convert into a 26-page template"
     }),
   model: z.enum(["gemini", "openai"])
-    .default("gemini")
+    .default("openai")
     .openapi({
-      example: "gemini",
+      example: "openai",
       description: "AI model to use for story conversion"
     }),
 });

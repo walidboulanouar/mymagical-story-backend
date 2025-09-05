@@ -31,9 +31,9 @@ const createAdminTemplateInputSchema = z.object({
       description: "Visual style and theme description for illustrations"
     }),
   model: z.enum(["gemini", "openai"])
-    .default("gemini")
+    .default("openai")
     .openapi({
-      example: "gemini",
+      example: "openai",
       description: "AI model to use for template generation"
     }),
 });

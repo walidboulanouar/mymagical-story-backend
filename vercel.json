@@ -12,15 +12,10 @@
   "routes": [
     {
       "src": "/(.*)",
-      "dest": "src/index.js"
+      "dest": "dist/index.js"
     }
   ],
-  "functions": {
-    "src/index.ts": {
-      "runtime": "nodejs22.x",
-      "maxDuration": 30
-    }
-  },
+  "buildCommand": "npm install --force && npm run build",
   "env": {
     "NODE_ENV": "production"
   }
